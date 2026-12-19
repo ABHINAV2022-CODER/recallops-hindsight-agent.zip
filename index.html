@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RecallOps — Incident Response Agent with Hindsight</title>
+  <style>
+    /* ---------- Design tokens ---------- */
+    :root {
+      --bg: #0b0f17;
+      --surface: #121826;
+      --surface-2: #182133;
+      --border: #25324a;
+      --text: #e6edf7;
+      --muted: #8ea0bd;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --green: #22c55e;
+      --green-soft: rgba(34, 197, 94, 0.14);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.14);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    /* ---------- Top navigation bar ---------- */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 24px;
+      background: rgba(11, 15, 23, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent);
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 1.1rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .brand span {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .pill.live { color: var(--green); border-color: rgba(34, 197, 94, 0.4); background: var(--green-soft); }
+    .pill.local { color: var(--amber); border-color: rgba(245, 158, 11, 0.35); background: var(--amber-soft); }
+
+    /* ---------- Main layout ---------- */
+    main {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 20px 24px 60px;
+      display: grid;
+      gap: 20px;
+    }
+    .grid-top {
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    .grid-bottom {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 980px) {
+      .grid-top, .compare-grid, .grid-bottom { grid-template-columns: 1fr; }
+    }
+
+    /* ---------- Cards ---------- */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .card-title {
+      margin: 0;
+      font-size: 0.95rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .card-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    /* ---------- Scenario pills ---------- */
+    .scenarios {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    .scenario-btn {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 0.76rem;
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+    .scenario-btn:hover, .scenario-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: #fff;
+    }
+
+    /* ---------- Form controls ---------- */
+    label {
+      display: block;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    input, select, textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-family: var(--sans);
+      font-size: 0.85rem;
+      margin-bottom: 10px;
+    }
+    textarea {
+      font-family: var(--mono);
+      font-size: 0.79rem;
+      min-height: 118px;
+      resize: vertical;
+    }
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    /* ---------- Buttons ---------- */
+    button.primary {
+      width: 100%;
+      background: var(--accent);
+      color: #06101d;
+      border: none;
+      border-radius: 10px;
+      padding: 11px 14px;
+      font-weight: 700;
+      font-size: 0.88rem;
+      cursor: pointer;
+      transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+    button.primary:hover { opacity: 0.92; }
+    button.primary:active { transform: scale(0.99); }
+    button.secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary:hover { border-color: var(--accent); }
+    button.success {
+      width: 100%;
+      background: var(--green);
+      color: #052010;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-weight: 700;
+      font-size: 0.86rem;
+      cursor: pointer;
+    }
+
+    /* ---------- Triage comparison cards ---------- */
+    .triage-card {
+      border-radius: 14px;
+      padding: 18px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .triage-card.before { border-top: 3px solid var(--muted); }
+    .triage-card.after {
+      border-top: 3px solid var(--green);
+      box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.18);
+    }
+    .tag {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .tag.neutral { background: var(--surface-2); color: var(--muted); }
+    .tag.green { background: var(--green-soft); color: var(--green); }
+    .tag.red { background: var(--red-soft); color: var(--red); }
+    .tag.accent { background: var(--accent-soft); color: var(--accent); }
+
+    .triage-headline {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+    .field-block {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.82rem;
+    }
+    .field-block.warn {
+      border-color: rgba(239, 68, 68, 0.45);
+      background: rgba(239, 68, 68, 0.08);
+    }
+    .field-label {
+      font-size: 0.69rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .field-block.warn .field-label { color: #fca5a5; }
+    .field-text {
+      white-space: pre-wrap;
+      font-family: var(--sans);
+      margin: 0;
+    }
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: space-between;
+      font-size: 0.76rem;
+      color: var(--muted);
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+    }
+    .mttr-big {
+      font-weight: 700;
+      color: var(--text);
+    }
+    .triage-card.after .mttr-big { color: var(--green); }
+
+    /* ---------- Trace & memory list ---------- */
+    .trace-list, .memory-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 290px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .trace-item, .memory-item {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 11px;
+      font-size: 0.78rem;
+    }
+    .trace-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 3px;
+    }
+    .mono { font-family: var(--mono); font-size: 0.74rem; color: var(--muted); }
+    .reflect-box {
+      background: var(--bg);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 0.82rem;
+      white-space: pre-wrap;
+      margin-top: 10px;
+    }
+    .toast {
+      margin-top: 8px;
+      font-size: 0.78rem;
+      color: var(--green);
+      min-height: 18px;
+    }
+  </style>
+</head>
+<body>
+  <!-- Sticky header with live Hindsight & LLM status -->
+  <header>
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div>
+        <h1>RecallOps</h1>
+        <span>Incident Response Agent powered by Hindsight</span>
+      </div>
+    </div>
+    <div class="status-bar">
+      <span id="hindsightBadge" class="pill">Checking Hindsight...</span>
+      <span id="llmBadge" class="pill">Checking LLM...</span>
+      <span id="countBadge" class="pill">0 memories</span>
+      <button class="secondary" onclick="seedMemories()">Seed Memories</button>
+      <button class="secondary" onclick="runReflect()">Reflect Patterns</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Top row: Alert input + Side-by-side Before/After Triage -->
+    <section class="grid-top">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">1. Incoming Alert</h2>
+          <span class="card-sub">Pick a scenario or paste logs</span>
+        </div>
+
+        <div id="scenarioButtons" class="scenarios"></div>
+
+        <div class="row-2">
+          <div>
+            <label for="serviceInput">Service</label>
+            <input id="serviceInput" value="payments-api" />
+          </div>
+          <div>
+            <label for="regionInput">Region</label>
+            <input id="regionInput" value="ap-south-1" />
+          </div>
+        </div>
+
+        <label for="alertInput">Alert &amp; Error Logs</label>
+        <textarea id="alertInput"></textarea>
+
+        <button class="primary" onclick="compareTriage()">
+          Compare: Stateless vs. Hindsight Memory
+        </button>
+      </div>
+
+      <!-- Side-by-side comparison -->
+      <div class="compare-grid">
+        <div class="triage-card before">
+          <div class="card-header" style="margin-bottom:0">
+            <span class="tag neutral">Before — Stateless Agent</span>
+            <span id="beforeConf" class="card-sub">No memory</span>
+          </div>
+          <h3 id="beforeHeadline" class="triage-headline">Run a comparison to inspect triage</h3>
+          <div class="field-block">
+            <div class="field-label">Suspected Root Cause</div>
+            <p id="beforeRoot" class="field-text" style="color:var(--muted)">Without memory, the agent only sees this single alert payload.</p>
+          </div>
+          <div class="field-block">
+            <div class="field-label">Suggested Action</div>
+            <p id="beforeAction" class="field-text" style="color:var(--muted)">Click "Compare: Stateless vs. Hindsight Memory" on the left.</p>
+          </div>
+          <div class="field-block">
+            <div class="field-label">Previous Failure Warnings</div>
+            <p id="beforeAvoid" class="field-text" style="color:var(--muted)">None available.</p>
+          </div>
+          <div class="meta-row">
+            <span>Owner: <strong id="beforeOwner">—</strong></span>
+            <span>Est. MTTR: <span id="beforeMttr" class="mttr-big">—</span></span>
+          </div>
+        </div>
+
+        <div class="triage-card after">
+          <div class="card-header" style="margin-bottom:0">
+            <span class="tag green">After — RecallOps (Hindsight)</span>
+            <span id="afterConf" class="card-sub">Recalls past outages</span>
+          </div>
+          <h3 id="afterHeadline" class="triage-headline">Ready to recall post-mortems</h3>
+          <div class="field-block">
+            <div class="field-label">Recalled Root Cause</div>
+            <p id="afterRoot" class="field-text" style="color:var(--muted)">Hindsight will retrieve matching incidents, owners, and past fixes.</p>
+          </div>
+          <div class="field-block">
+            <div class="field-label">Exact Winning Runbook</div>
+            <p id="afterAction" class="field-text" style="color:var(--muted)">Click "Compare" to see the difference immediately.</p>
+          </div>
+          <div class="field-block warn">
+            <div class="field-label">Do NOT Repeat (Failed Before)</div>
+            <p id="afterAvoid" class="field-text">Waiting for recall...</p>
+          </div>
+          <div class="meta-row">
+            <span>Page: <strong id="afterOwner">—</strong></span>
+            <span>Est. MTTR: <span id="afterMttr" class="mttr-big">—</span></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom row: Resolve & Learn (retain) + Memory Inspector & Trace -->
+    <section class="grid-bottom">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">2. Resolve &amp; Learn (Hindsight <code>retain</code>)</h2>
+          <span class="card-sub">Save a new post-mortem, then re-run alert</span>
+        </div>
+
+        <div class="row-2">
+          <div>
+            <label for="retService">Service</label>
+            <input id="retService" value="shipping-webhooks" />
+          </div>
+          <div>
+            <label for="retRegion">Region</label>
+            <input id="retRegion" value="ap-south-1" />
+          </div>
+        </div>
+        <div class="row-2">
+          <div>
+            <label for="retTitle">Incident Title</label>
+            <input id="retTitle" value="carrier-x.in TLS handshake timeout flood" />
+          </div>
+          <div>
+            <label for="retOwner">On-Call Owner</label>
+            <input id="retOwner" value="Karthik Menon (#logistics-ops)" />
+          </div>
+        </div>
+        <label for="retRoot">Root Cause</label>
+        <input id="retRoot" value="Partner courier gateway dropped TLS 1.2 ciphers; Java client pool still pinned to TLSv1.2." />
+        <label for="retWin">Winning Fix</label>
+        <input id="retWin" value="Enable TLSv1.3 via env `WEBHOOK_TLS_POLICY=TLSv1.3` and restart `shipping-webhooks`." />
+        <label for="retFail">Failed Fix (AVOID next time)</label>
+        <input id="retFail" value="Increasing HTTP timeout from 5s to 30s filled worker threads and stalled all courier webhooks." />
+
+        <button class="success" onclick="retainPostmortem()">
+          Save Post-Mortem to Hindsight Memory
+        </button>
+        <div id="retainToast" class="toast"></div>
+
+        <div id="reflectOutput" class="reflect-box" style="display:none"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">3. Hindsight Memory Bank &amp; Live Trace</h2>
+          <span class="card-sub">Latest <code>retain</code> / <code>recall</code> / <code>reflect</code> calls</span>
+        </div>
+
+        <label>Recent Memory Operations</label>
+        <div id="traceList" class="trace-list"></div>
+
+        <label style="margin-top:14px">Stored Post-Mortems</label>
+        <div id="memoryList" class="memory-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // ------------------------------------------------------------
+    // Frontend state & startup loader
+    // ------------------------------------------------------------
+    let scenarios = [];
+
+    async function init() {
+      const [statusRes, scenRes, memRes] = await Promise.all([
+        fetch("/api/status").then(r => r.json()),
+        fetch("/api/scenarios").then(r => r.json()),
+        fetch("/api/memories").then(r => r.json()),
+      ]);
+
+      renderStatus(statusRes);
+      scenarios = scenRes.scenarios || [];
+      renderScenarios();
+      if (scenarios.length > 0) selectScenario(scenarios[0].id);
+      renderMemories(memRes.memories || []);
+      renderTrace(memRes.trace || []);
+    }
+
+    function renderStatus(data) {
+      const hs = data.hindsight || {};
+      const llm = data.llm || {};
+      const hsEl = document.getElementById("hindsightBadge");
+      const llmEl = document.getElementById("llmBadge");
+      const cntEl = document.getElementById("countBadge");
+
+      if (hs.mode === "hindsight-live") {
+        hsEl.textContent = "Hindsight: Live";
+        hsEl.className = "pill live";
+      } else {
+        hsEl.textContent = "Hindsight: Local Mirror";
+        hsEl.className = "pill local";
+      }
+
+      if (llm.mode === "llm-live") {
+        llmEl.textContent = `LLM: ${llm.model}`;
+        llmEl.className = "pill live";
+      } else {
+        llmEl.textContent = "LLM: Demo Synthesizer";
+        llmEl.className = "pill local";
+      }
+      cntEl.textContent = `${hs.memory_count || 0} memories`;
+    }
+
+    function renderScenarios() {
+      const box = document.getElementById("scenarioButtons");
+      box.innerHTML = "";
+      scenarios.forEach(s => {
+        const btn = document.createElement("button");
+        btn.className = "scenario-btn";
+        btn.textContent = s.label;
+        btn.dataset.id = s.id;
+        btn.onclick = () => selectScenario(s.id);
+        box.appendChild(btn);
+      });
+    }
+
+    function selectScenario(id) {
+      const s = scenarios.find(x => x.id === id);
+      if (!s) return;
+      document.getElementById("serviceInput").value = s.service;
+      document.getElementById("regionInput").value = s.region;
+      document.getElementById("alertInput").value = s.alert;
+      document.querySelectorAll(".scenario-btn").forEach(b => {
+        b.classList.toggle("active", b.dataset.id === id);
+      });
+      // Mirror unseen scenario into the Resolve & Learn form for easy 1-click demo
+      if (id === "shipping-webhook") {
+        document.getElementById("retService").value = s.service;
+        document.getElementById("retRegion").value = s.region;
+      }
+    }
+
+    // ------------------------------------------------------------
+    // Core demo: Compare Stateless vs. Hindsight Memory
+    // ------------------------------------------------------------
+    async function compareTriage() {
+      const payload = {
+        service: document.getElementById("serviceInput").value.trim(),
+        region: document.getElementById("regionInput").value.trim(),
+        alert: document.getElementById("alertInput").value.trim(),
+      };
+      const res = await fetch("/api/triage/compare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }).then(r => r.json());
+
+      // Populate BEFORE card
+      const b = res.stateless;
+      document.getElementById("beforeHeadline").textContent = b.headline;
+      document.getElementById("beforeRoot").textContent = b.root_cause;
+      document.getElementById("beforeAction").textContent = b.immediate_action;
+      document.getElementById("beforeAvoid").textContent = b.avoid_warning;
+      document.getElementById("beforeOwner").textContent = b.owner_to_page;
+      document.getElementById("beforeMttr").textContent = `${b.estimated_mttr_min} min`;
+      document.getElementById("beforeConf").textContent = b.confidence;
+
+      // Populate AFTER card
+      const a = res.with_memory;
+      document.getElementById("afterHeadline").textContent = a.headline;
+      document.getElementById("afterRoot").textContent = a.root_cause;
+      document.getElementById("afterAction").textContent = a.immediate_action;
+      document.getElementById("afterAvoid").textContent = a.avoid_warning;
+      document.getElementById("afterOwner").textContent = a.owner_to_page;
+      document.getElementById("afterMttr").textContent = `${a.estimated_mttr_min} min`;
+      document.getElementById("afterConf").textContent = a.confidence;
+
+      document.getElementById("countBadge").textContent = `${res.memory_count} memories`;
+      renderTrace(res.trace || []);
+    }
+
+    // ------------------------------------------------------------
+    // Live learning: retain a new post-mortem
+    // ------------------------------------------------------------
+    async function retainPostmortem() {
+      const payload = {
+        service: document.getElementById("retService").value,
+        region: document.getElementById("retRegion").value,
+        title: document.getElementById("retTitle").value,
+        owner: document.getElementById("retOwner").value,
+        root_cause: document.getElementById("retRoot").value,
+        winning_fix: document.getElementById("retWin").value,
+        failed_fix: document.getElementById("retFail").value,
+        mttr_minutes: 5,
+      };
+      const res = await fetch("/api/retain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }).then(r => r.json());
+
+      document.getElementById("retainToast").textContent =
+        `Retained ${res.memory.incident_id}! Now click "Shipping Timeout (Unseen)" and re-run Compare.`;
+      document.getElementById("countBadge").textContent = `${res.memory_count} memories`;
+      renderTrace(res.trace || []);
+
+      const memRes = await fetch("/api/memories").then(r => r.json());
+      renderMemories(memRes.memories || []);
+    }
+
+    async function seedMemories() {
+      await fetch("/api/seed", { method: "POST" });
+      const [statusRes, memRes] = await Promise.all([
+        fetch("/api/status").then(r => r.json()),
+        fetch("/api/memories").then(r => r.json()),
+      ]);
+      renderStatus(statusRes);
+      renderMemories(memRes.memories || []);
+      renderTrace(memRes.trace || []);
+    }
+
+    async function runReflect() {
+      const res = await fetch("/api/reflect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: "What are our recurring incident patterns and failed mitigations?" }),
+      }).then(r => r.json());
+
+      const box = document.getElementById("reflectOutput");
+      box.style.display = "block";
+      box.textContent = `Hindsight reflect() [${res.mode}, ${res.latency_ms}ms]\n\n${res.reflection}`;
+      renderTrace(res.trace || []);
+    }
+
+    // ------------------------------------------------------------
+    // Trace & memory explorer renderers
+    // ------------------------------------------------------------
+    function renderTrace(trace) {
+      const el = document.getElementById("traceList");
+      if (!trace.length) {
+        el.innerHTML = `<div class="trace-item"><span class="card-sub">No operations yet.</span></div>`;
+        return;
+      }
+      el.innerHTML = trace.map(t => {
+        const cls = t.operation.includes("err") ? "red" : (t.operation === "retain" ? "green" : "accent");
+        return `
+          <div class="trace-item">
+            <div class="trace-top">
+              <span class="tag ${cls}">${t.operation}</span>
+              <span class="mono">${t.latency_ms} ms · ${t.hits} hit(s) · ${t.timestamp}</span>
+            </div>
+            <div>${escapeHtml(t.summary)}</div>
+            <div class="mono">${escapeHtml(t.detail)}</div>
+          </div>`;
+      }).join("");
+    }
+
+    function renderMemories(memories) {
+      const el = document.getElementById("memoryList");
+      if (!memories.length) {
+        el.innerHTML = `<div class="memory-item"><span class="card-sub">Memory bank is empty.</span></div>`;
+        return;
+      }
+      el.innerHTML = memories.map(m => `
+        <div class="memory-item">
+          <div class="trace-top">
+            <strong>${escapeHtml(m.incident_id)} — ${escapeHtml(m.service)}</strong>
+            <span class="mono">${escapeHtml(m.region)} · MTTR ${m.mttr_minutes}m</span>
+          </div>
+          <div style="color:var(--muted)">${escapeHtml(m.title)}</div>
+        </div>
+      `).join("");
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    init();
+  </script>
+</body>
+</html>
